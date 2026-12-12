@@ -91,7 +91,7 @@ def main():
             game = ca(
                 'env', 'game', *plugin, '--cwd', project, name, '--', godot, '--path', project,
                 '--display-driver', 'wayland', '--rendering-driver', 'vulkan',
-                '--audio-driver', 'Dummy', '--max-fps', '30',
+                '--rendering-method', 'mobile', '--audio-driver', 'Dummy', '--max-fps', '30',
             )  # fmt: skip
             cleanup.callback(ca, 'env', 'stop', name)
             games[build] = game
