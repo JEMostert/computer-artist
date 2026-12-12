@@ -695,12 +695,15 @@ def prepare_service(name, definition, plugin, engine=None, image=None):
     return env, service
 
 
-def start(args):
+def start(args, *, fresh=False):
     import fcntl
 
     name = args.name
     state, runtime = locations(name)
-    state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        state.mkdir(parents=True, exist_ok=not fresh, mode=0o700)
+    except FileExistsError:
+        raise ValueError(f'Environment {name!r} already exists; choose an unused name') from None
     with (state / 'manager.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         changes = bool(getattr(args, 'recipe', None) or flag_values(args))
@@ -708,7 +711,7 @@ def start(args):
         if current['running'] is None:
             raise ValueError(f'Environment {name!r} manager is not responding; retry shortly')
         if current['running']:
-            if changes:
+            if changes or fresh:
                 raise ValueError(f'Environment {name!r} is running; stop it before changing it')
             return {**status(name), 'already_running': True}
         began = time.monotonic()

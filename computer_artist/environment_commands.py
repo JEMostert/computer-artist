@@ -1,6 +1,7 @@
 """The ca env command group."""
 
 import argparse
+import sys
 from pathlib import Path
 
 from .environment_apps import browser, launch, launch_apps, logs
@@ -129,6 +130,19 @@ def add_command(commands):
         '--wait', action='store_true', help='Wait for the command to exit; report status and output'
     )
     execute.add_argument('argv', nargs='*', help='Command after --')
+    from . import box
+
+    if sys.platform == 'linux' and not box.enabled():
+        game = actions.add_parser(
+            'game', help='Start one native Wayland game on the shared GPU in a new private desktop'
+        )
+        game.add_argument('name', help='Unused environment name')
+        game.add_argument('--plugin', help='Plugin library (default: checkout build)')
+        game.add_argument('--cwd', type=Path, help='Build directory (default: current directory)')
+        game.add_argument(
+            '--timeout', type=float, default=60, help='Game startup timeout in seconds'
+        )
+        game.add_argument('argv', nargs='*', help='Game executable and arguments after --')
     web = actions.add_parser('browser', help='Open a browser with a private persistent profile')
     web.add_argument('name')
     add_launch_arguments(web)
@@ -203,6 +217,10 @@ def dispatch(args):
         return logs(name, args.source, args.lines)
     if action == 'browser':
         return browser(args)
+    if action == 'game':
+        from .environment_game import game
+
+        return game(args)
     command = args.argv[1:] if args.argv[:1] == ['--'] else args.argv
     if not command:
         raise ValueError('Use ca env exec NAME [options] -- application [arguments]')

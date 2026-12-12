@@ -1,6 +1,8 @@
 import io
+import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -9,7 +11,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from computer_artist import environments
+from computer_artist import environment_game, environments
 from computer_artist.cli import main
 from computer_artist.containers import Runtime
 
@@ -209,6 +211,167 @@ class EnvironmentCommandTest(unittest.TestCase):
             self.assertEqual(main(['--environment', 'web', 'windows']), 1)
         client.assert_not_called()
         self.assertIn('not running', error.getvalue())
+
+
+@unittest.skipUnless(sys.platform == 'linux', 'Linux host games')
+class GameTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        env = patch.dict(
+            os.environ,
+            CA_ENVIRONMENTS_DIR=str(self.root),
+            CA_HOST_RUNTIME_DIR=str(self.root / 'run'),
+            CA_ENVIRONMENT_BACKEND='',
+        )
+        env.start()
+        self.addCleanup(env.stop)
+        self.state, self.runtime = environments.locations('blue')
+        self.info = {
+            'kind': 'host',
+            'xwayland': False,
+            'display': None,
+            'state': str(self.state),
+            'wayland': str(self.runtime / 'shared/wayland'),
+            'socket': str(self.runtime / 'control'),
+            'window_dir': str(self.state / 'window'),
+            'output_dir': str(self.state / 'output'),
+        }
+        self.window = {
+            'pid': 12,
+            'id': 'w1',
+            'native': True,
+            'role': 'toplevel',
+            'visible': True,
+            'host_acquirable': True,
+        }
+        self.client = MagicMock()
+        self.client.request.side_effect = lambda op: (
+            {'environment': 'blue'} if op == 'capabilities' else {'windows': [self.window]}
+        )
+        self.app = {'id': 'a1', 'alive': True, 'pid': 12, 'log': 'app.log'}
+        self.args = Namespace(name='blue', argv=['game'], cwd=None, timeout=1)
+
+    def test_existing_name_even_stopped_is_never_repurposed_or_stopped(self):
+        self.state.mkdir()
+        with (
+            patch.object(environments, 'run') as command,
+            self.assertRaisesRegex(ValueError, 'unused'),
+        ):
+            environment_game.game(self.args)
+        command.assert_not_called()
+
+    def test_cli_starts_private_build_and_binds_only_its_window(self):
+        self.state.mkdir()
+        self.runtime.mkdir(parents=True)
+        with (
+            patch.object(environment_game, 'start') as start,
+            patch.object(environment_game, 'route', return_value=self.info),
+            patch.object(environment_game, 'exchange', return_value={'app': self.app}) as exchange,
+            patch.object(
+                environment_game, 'graphics_devices', return_value=['/dev/dri/renderD128']
+            ),
+            patch.object(environment_game, 'Client') as client,
+            patch.object(environment_game, 'stop_after_failure') as stop,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            client.return_value.__enter__.return_value = self.client
+            code = main(['env', 'game', '--cwd', str(self.root), 'blue', '--', 'game', '--foo'])
+        self.assertEqual(code, 0)
+        self.assertTrue(start.call_args.kwargs['fresh'])
+        self.assertEqual(client.call_args.args[0], str(self.runtime / 'control'))
+        request = exchange.call_args_list[0].args[1]
+        self.assertEqual(request['argv'], ['game', '--foo'])
+        self.assertEqual(request['cwd'], str(self.root))
+        self.assertEqual(request['env']['HOME'], str(self.state / 'home'))
+        self.assertEqual(request['env']['TMPDIR'], str(self.runtime / 'tmp'))
+        self.assertEqual(request['env']['CA_GAME_RESULTS'], str(self.state / 'results'))
+        self.assertEqual(json.loads(output.getvalue())['results'], str(self.state / 'results'))
+        self.assertEqual(json.loads((self.state / 'window/names.json').read_text()), {'game': 'w1'})
+        stop.assert_not_called()
+
+    def test_reject_substituted_display_before_exec_and_stop_own_service(self):
+        for changed in (
+            {'socket': '/host'},
+            {'xwayland': True},
+            {'display': ':0'},
+            {'kind': 'container'},
+        ):
+            with (
+                self.subTest(changed),
+                patch.object(environment_game, 'start'),
+                patch.object(environment_game, 'route', return_value=self.info | changed),
+                patch.object(environment_game, 'exchange') as exchange,
+                patch.object(environment_game, 'stop_after_failure') as stop,
+                self.assertRaisesRegex(RuntimeError, 'native Wayland'),
+            ):
+                environment_game.game(self.args)
+            exchange.assert_not_called()
+            stop.assert_called_once()
+
+    def test_refuse_non_native_wrong_process_ambiguous_unavailable_or_no_gpu(self):
+        for windows in (
+            [self.window | {'native': False}],
+            [self.window | {'pid': 45}],
+            [self.window, self.window | {'id': 'w2'}],
+            [self.window | {'host_acquirable': False}],
+            [self.window],
+        ):
+            with (
+                self.subTest(windows=windows),
+                patch.object(environment_game, 'exchange', return_value={'app': self.app}),
+                patch.object(
+                    environment_game,
+                    'graphics_devices',
+                    return_value=[] if windows == [self.window] else ['/dev/dri/renderD128'],
+                ),
+                patch.object(environment_game.time, 'monotonic', side_effect=[0, 0, 2]),
+                patch.object(environment_game.time, 'sleep'),
+                self.assertRaises((TimeoutError, RuntimeError)),
+            ):
+                self.client.request.side_effect = None
+                self.client.request.return_value = {'windows': windows}
+                environment_game.wait_game(self.client, self.runtime, self.app, 1)
+
+    def test_graphics_devices_exclude_control_nodes_and_closed_files(self):
+        files = [MagicMock() for _ in range(5)]
+        for fd, path in zip(
+            files, ('/dev/nvidiactl', '/dev/dri/renderD128', '/dev/nvidia1', '/dev/input/event1')
+        ):
+            fd.readlink.return_value = Path(path)
+        files[-1].readlink.side_effect = FileNotFoundError()
+        with patch.object(Path, 'iterdir', return_value=files):
+            self.assertEqual(
+                environment_game.graphics_devices(123), ['/dev/dri/renderD128', '/dev/nvidia1']
+            )
+
+    def test_proof_rejects_software_and_crossed_input(self):
+        from tests.integration.check_games import verify_build, verify_inputs
+
+        report = {
+            'events': [['click', 1, 160], ['left', True, 1], ['left', False, 2]],
+            'player_x': 160,
+        }
+        self.assertEqual(verify_inputs('left', report), (1, 2))
+        with self.assertRaises(RuntimeError):
+            verify_inputs('right', report)
+        report['events'].append(['right', True, 3])
+        with self.assertRaises(RuntimeError):
+            verify_inputs('left', report)
+        with self.assertRaisesRegex(RuntimeError, 'renderer'):
+            verify_build(
+                {},
+                'left',
+                {
+                    'save': '/tmp/save',
+                    'display': 'wayland',
+                    'driver': 'vulkan',
+                    'renderer': 'mobile',
+                    'adapter': 'llvmpipe',
+                    'hardware': False,
+                },
+            )
 
 
 class ManagerTest(unittest.TestCase):
