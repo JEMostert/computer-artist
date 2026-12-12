@@ -103,6 +103,19 @@ class SandboxTests(unittest.TestCase):
         self.assertEqual(status, code, (out.getvalue(), err.getvalue()))
         return json.loads(err.getvalue() or out.getvalue() or '{}')
 
+    def test_failed_diagnostics_preserve_hints_without_inventory(self):
+        report = {
+            'checks': [{'id': 'authentication', 'status': 'fail', 'hint': 'sbx login'}],
+            'summary': {'fail': 1},
+        }
+        self.run_process.side_effect = [
+            subprocess.CompletedProcess([], 0, b'sbx 0.56.0', b''),
+            subprocess.CompletedProcess([], 1, json.dumps(report).encode(), b''),
+        ]
+        result = self.invoke('doctor', code=1)
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['checks'], report['checks'])
+
     def test_create_build_reuse_stop_and_remove(self):
         self.assertIn('daemon', self.invoke('doctor')['checks'][0]['id'])
         vm = self.invoke('create', 'demo')['sandbox']

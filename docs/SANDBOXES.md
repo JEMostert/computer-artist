@@ -14,7 +14,10 @@ Wayland applications. This workflow does not enable XWayland.
 
 Use a Computer Artist Git checkout with the usual Python dependencies, Git and
 the current standalone [Docker Sandboxes CLI](https://docs.docker.com/ai/sandboxes/install/).
-Sign in with `sbx login`. Local VMs require hardware virtualization. Docker documents
+Sign in with `sbx login`. If the daemon is stopped, run
+`sbx daemon start --detach`. If Docker reports an uninitialized network policy,
+review `sbx policy init --help` and choose a policy before creating a sandbox.
+This setting applies to all local sandboxes. Local VMs require hardware virtualization. Docker documents
 Ubuntu 24.04+ with KVM, Windows 11 with Windows Hypervisor Platform, and Apple
 silicon macOS 14+. The [Linux box](../containers/linux-box/Containerfile) builds
 for linux/amd64. An Arm VM needs working amd64 emulation inside the VM. Prefer

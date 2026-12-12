@@ -61,6 +61,11 @@ def sbx(*args, data=None, timeout=60, stream=False):
     if stream:
         return result.returncode
     output = result.stdout.decode(errors='replace').strip()
+    # diagnose exits 1 with a complete JSON report when a prerequisite fails.
+    if args == ('diagnose', '--json') and result.returncode == 1 and output:
+        report = json.loads(output)
+        if isinstance(report, dict) and report.get('summary', {}).get('fail'):
+            return output
     if result.returncode:
         detail = result.stderr.decode(errors='replace').strip() or output
         raise RuntimeError(f'sbx {args[0]} failed ({result.returncode}): {detail[-2000:]}')
@@ -86,13 +91,14 @@ def doctor(args):
     checks = diagnostics.get('checks')
     if not isinstance(checks, list):
         raise RuntimeError('Unexpected sbx diagnose response; run sbx diagnose')
+    if any(str(check.get('status')).lower() in ('fail', 'failed', 'error') for check in checks):
+        # Inventory also needs authentication and would hide the diagnostic hints.
+        return {'ok': False, 'backend': 'sbx', 'version': version, 'checks': checks}
     if args.name:
         reply = lifecycle(args)
     else:
         inventory()
         reply = {'ok': True, 'backend': 'sbx'}
-    if any(str(check.get('status')).lower() in ('fail', 'failed', 'error') for check in checks):
-        reply['ok'] = False
     return {**reply, 'version': version, 'checks': checks}
 
 

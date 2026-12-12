@@ -3,6 +3,13 @@
 The agent workflow is in the skill's [private environments](../skills/computer-artist/references/environments.md)
 reference. This page explains how environments work and what they cannot do.
 
+## Opt-in workflows
+
+- [Parallel game testing](GAME-TESTING.md) uses `ca env game` for trusted Linux
+  builds on private Wayland desktops sharing the host GPU.
+- [Docker Sandboxes](SANDBOXES.md) uses `ca env sbx` for a Linux desktop inside
+  a local microVM without host workspace mounts or GPU passthrough.
+
 ## How they run
 
 On Linux, `ca env` runs one systemd user service per environment: a private KWin
