@@ -42,13 +42,14 @@ SETS = {
     'linux': ['test_cli', 'test_client', 'test_input', 'test_accessibility', 'test_diagnostics'],
     'macos': ['test_macos', 'test_macos_activity'],
     'windows': ['test_windows'],
-    'environments': ['test_box', 'test_containers', 'test_environments'],
+    'environments': ['test_box', 'test_containers', 'test_environments', 'test_sandbox'],
     'browser': ['test_browser'],
     'maintenance': ['test_update', 'test_setup'],
 }  # fmt: skip
 WINDOWS_PORTABLE = {'test_windows', 'test_runtime', 'test_programs', 'test_journal',
                     'test_gestures', 'test_agent_keyboard', 'test_box', 'test_macos',
-                    'test_macos_activity', 'test_containers', 'test_ink_cursor', 'test_browser'}  # fmt: skip
+                    'test_macos_activity', 'test_containers', 'test_ink_cursor', 'test_browser',
+                    'test_sandbox'}  # fmt: skip
 
 # Integration checks drive a real browser or desktop. They are slow, so they run only with
 # --integration, or in a changed run whose files need them, and only on their own OS.
@@ -86,7 +87,8 @@ CHANGES = [
     ('Windows harness', ['tests/integration/check_windows*.py', 'tests/integration/windows_*.py'],
      ['windows-integration']),
     ('environments', ['computer_artist/box*.py', 'computer_artist/containers.py',
-                      'computer_artist/environment*.py', 'containers/*'], ['environments']),
+                      'computer_artist/environment*.py', 'computer_artist/sandbox.py',
+                      'containers/*'], ['environments']),
     ('fragments', ['computer_artist/fragments.py', 'computer_artist/contracts.py', 'examples/*'],
      ['reuse']),
     ('KWin lane', ['plugin/*', 'computer_artist/input.py', 'computer_artist/lanes.py',

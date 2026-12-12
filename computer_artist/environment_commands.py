@@ -88,6 +88,9 @@ def add_command(commands):
         'fallback to your desktop.',
     )
     actions = parser.add_subparsers(dest='env_action', required=True)
+    from .sandbox import add_command as add_sandbox
+
+    add_sandbox(actions)
     actions.add_parser('list', help='Defined environments and whether they run')
     create = actions.add_parser('create', help='Store a definition without starting it')
     create.add_argument('name')
