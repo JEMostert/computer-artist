@@ -495,6 +495,10 @@ def main(argv=None):
     try:
         from . import box
 
+        if args.command == 'env' and args.env_action == 'sbx':
+            from .sandbox import dispatch
+
+            return dispatch(args)
         if box.enabled() and (args.command == 'env' or getattr(args, 'environment', None)):
             # Hosts without KWin run private environments in a Linux box container.
             raw = list(sys.argv[1:] if argv is None else argv)
